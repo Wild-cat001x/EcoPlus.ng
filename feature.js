@@ -1,5 +1,11 @@
-let posts = JSON.parse(localStorage.getItem("ecopulse_posts")) || [...SAMPLE_POSTS];
-let selectedAction = { type: "Report Blocked Drain", points: 10 };
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>\"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+  })[char]);
+}
+
+let posts = [];
+let selectedAction = { type: "Report Blocked Drain" };
 let uploadedMedia = { type: "", url: "" };
 
 function switchTab(tabId, btnEl) {
@@ -9,11 +15,11 @@ function switchTab(tabId, btnEl) {
   if (btnEl) btnEl.classList.add("active");
 }
 
-function selectActionType(type, points, tileEl) {
-  selectedAction = { type, points };
+function selectActionType(type, tileEl) {
+  selectedAction = { type };
   document.querySelectorAll(".action-tile").forEach(t => t.classList.remove("selected"));
   tileEl.classList.add("selected");
-  document.getElementById("submitActionBtn").textContent = `Post & Earn +${points} Eco-Points`;
+  document.getElementById("submitActionBtn").textContent = "Submit Report";
 }
 
 function detectGPS() {
@@ -36,6 +42,16 @@ function detectGPS() {
 function handleMediaUpload(event) {
   const file = event.target.files[0];
   if (!file) return;
+  if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+    alert("Choose an image or video file.");
+    event.target.value = "";
+    return;
+  }
+  if (file.size > 700 * 1024) {
+    alert("For now, choose a photo or video smaller than 700 KB. Media is stored only in this browser.");
+    event.target.value = "";
+    return;
+  }
   const reader = new FileReader();
   reader.onload = e => {
     uploadedMedia = {
@@ -43,52 +59,56 @@ function handleMediaUpload(event) {
       url: e.target.result
     };
     const preview = document.getElementById("mediaPreview");
-    preview.innerHTML = uploadedMedia.type === "video"
-      ? `<video src="${uploadedMedia.url}" controls class="feed-media"></video>`
-      : `<img src="${uploadedMedia.url}" class="feed-media" alt="Preview">`;
+    preview.replaceChildren();
+    const media = document.createElement(uploadedMedia.type === "video" ? "video" : "img");
+    media.src = uploadedMedia.url;
+    media.className = "feed-media";
+    if (uploadedMedia.type === "video") media.controls = true;
+    else media.alt = "Selected action preview";
+    preview.appendChild(media);
   };
   reader.readAsDataURL(file);
 }
 
-function submitEcoAction() {
+async function submitEcoAction() {
   const state = document.getElementById("actionState").value;
   const location = document.getElementById("actionLocation").value.trim() || `${state}, Nigeria`;
   const notes = document.getElementById("actionNotes").value.trim() || `${selectedAction.type} logged in ${state}.`;
 
-  const newPost = {
-    id: Date.now(),
-    user: currentUser.name,
-    state,
-    type: selectedAction.type,
-    points: selectedAction.points,
-    location,
-    notes,
-    mediaType: uploadedMedia.type || "image",
-    mediaUrl: uploadedMedia.url || "https://unsplash.com",
-    likes: 1,
-    time: "Just now"
-  };
-
-  posts.unshift(newPost);
-  localStorage.setItem("ecopulse_posts", JSON.stringify(posts));
-
-  currentUser.points += selectedAction.points;
-  syncCurrentUser();
+  if (!supabaseClient || !currentUser) return alert("Sign in is required to submit a report.");
+  if (uploadedMedia.url) return alert("Photo and video uploads are not available yet. Remove the attachment and submit the written report.");
+  if (notes.length > 2000 || location.length > 200) return alert("Keep the location under 200 characters and the description under 2,000 characters.");
+  const { error } = await supabaseClient.from("action_reports").insert({ owner_id: currentUser.id, state, action_type: selectedAction.type, location, notes });
+  if (error) return alert(`Could not save your report: ${error.message}`);
 
   document.getElementById("actionLocation").value = "";
   document.getElementById("actionNotes").value = "";
   document.getElementById("mediaPreview").innerHTML = "";
+  document.querySelector('input[type="file"][accept="image/*,video/*"]').value = "";
   uploadedMedia = { type: "", url: "" };
 
-  updateGoogleMap(`${location}, ${state}, Nigeria`);
-  refreshDashboard();
-  alert(`Awesome! You earned +${selectedAction.points} Eco-Points.`);
+  await loadReports();
+  alert("Your report was saved to your account.");
 }
 
-function syncCurrentUser() {
-  localStorage.setItem("ecopulse_user", JSON.stringify(currentUser));
-  allUsers = allUsers.map(u => (u.email === currentUser.email ? currentUser : u));
-  localStorage.setItem("ecopulse_users", JSON.stringify(allUsers));
+async function loadReports() {
+  if (!supabaseClient || !currentUser) return;
+  const { data, error } = await supabaseClient.from("action_reports").select("id,state,action_type,location,notes,created_at").order("created_at", { ascending: false });
+  if (error) return alert(`Could not load your reports: ${error.message}`);
+  posts = data.map(p => ({ id:p.id, user:"My report", state:p.state, type:p.action_type, location:p.location, notes:p.notes, time:new Date(p.created_at).toLocaleString(), likes:0 }));
+  renderFeed(); renderMapPins();
+}
+
+async function syncCurrentUser() {
+  const { error } = await supabaseClient
+    .from("profiles")
+    .update({ points: currentUser.points, vouchers: currentUser.vouchers || [] })
+    .eq("id", currentUser.id);
+  if (error) {
+    alert(`Could not save your account changes: ${error.message}`);
+    return false;
+  }
+  return true;
 }
 
 function updateGoogleMap(queryText) {
@@ -104,14 +124,15 @@ function filterMapByState() {
 }
 
 function likePost(id) {
-  posts = posts.map(p => (p.id === id ? { ...p, likes: p.likes + 1 } : p));
-  localStorage.setItem("ecopulse_posts", JSON.stringify(posts));
-  renderFeed();
+  alert("Reactions are not available yet.");
 }
 
-function redeemReward(id) {
+async function redeemReward(id) {
   const item = REWARDS_CATALOG.find(r => r.id === id);
-  if (!item) return;
+  if (!item) {
+    alert("There are no verified rewards available yet. Your demo points have not been spent.");
+    return;
+  }
   if (currentUser.points < item.cost) {
     alert(`You need ${item.cost - currentUser.points} more Eco-Points for this reward.`);
     return;
@@ -119,83 +140,77 @@ function redeemReward(id) {
   const code = "ECO-" + Math.random().toString(36).substring(2, 8).toUpperCase();
   currentUser.points -= item.cost;
   currentUser.vouchers.unshift({ title: item.title, code });
-  syncCurrentUser();
+  if (!await syncCurrentUser()) {
+    currentUser.points += item.cost;
+    currentUser.vouchers.shift();
+    return;
+  }
   refreshDashboard();
   alert(`Reward Claimed! Your Voucher Code is: ${code}`);
 }
 
 function renderFeed() {
   const container = document.getElementById("feedList");
+  if (!posts.length) {
+    container.innerHTML = `<div class="glass-card">No reports in your account yet. Reports sync across your signed-in devices.</div>`;
+    return;
+  }
   container.innerHTML = posts.map(p => `
     <div class="glass-card">
       <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong>${p.user} • ${p.state}</strong>
-        <span class="badge">+${p.points} pts</span>
+        <strong>${escapeHTML(p.user)} • ${escapeHTML(p.state)}</strong>
       </div>
-      <div style="font-size:12px;color:#a7f3d0;margin-top:4px;">${p.type} • ${p.location} (${p.time})</div>
-      ${p.mediaType === "video"
-        ? `<video src="${p.mediaUrl}" controls class="feed-media"></video>`
-        : `<img src="${p.mediaUrl}" class="feed-media" alt="Eco Post">`}
-      <p style="font-size:14px;margin-bottom:10px;">${p.notes}</p>
-      <div style="display:flex;gap:8px;">
-        <button class="btn btn-glass" style="padding:9px;" onclick="likePost(${p.id})">Support (${p.likes})</button>
-        <a class="btn btn-primary" style="padding:9px;text-decoration:none;" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(`${p.location}, ${p.state}, Nigeria`)}">Google Maps</a>
-      </div>
+      <div style="font-size:12px;color:#a7f3d0;margin-top:4px;">${escapeHTML(p.type)} • ${escapeHTML(p.location)} (${escapeHTML(p.time)})</div>
+      ${renderPostMedia(p)}
+      <p style="font-size:14px;margin-bottom:10px;">${escapeHTML(p.notes)}</p>
+      <a class="btn btn-primary" style="padding:9px;text-decoration:none;" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(`${p.location}, ${p.state}, Nigeria`)}">Google Maps</a>
     </div>
   `).join("");
+}
+
+function renderPostMedia(post) {
+  if (!post.mediaUrl) return "";
+  const isVideo = post.mediaType === "video";
+  const expectedDataType = isVideo ? "video" : "image";
+  if (!new RegExp(`^data:${expectedDataType}\\/`).test(post.mediaUrl)) return "";
+  const url = escapeHTML(post.mediaUrl);
+  return isVideo
+    ? `<video src="${url}" controls class="feed-media"></video>`
+    : `<img src="${url}" class="feed-media" alt="Eco action">`;
 }
 
 function renderMapPins() {
   const filter = document.getElementById("mapStateFilter").value;
   const filtered = filter === "Nigeria" ? posts : posts.filter(p => p.state === filter);
+  if (!filtered.length) {
+    document.getElementById("mapPinList").innerHTML = `<div class="glass-card">No community reports are available on the map yet.</div>`;
+    return;
+  }
   document.getElementById("mapPinList").innerHTML = filtered.map(p => `
     <div class="glass-card" style="padding:13px;">
       <div style="display:flex;justify-content:space-between;">
-        <strong>${p.type}</strong>
-        <span class="badge">${p.state}</span>
+        <strong>${escapeHTML(p.type)}</strong>
+        <span class="badge">${escapeHTML(p.state)}</span>
       </div>
-      <div style="font-size:13px;color:#a7f3d0;margin:4px 0 8px;">${p.location}</div>
+      <div style="font-size:13px;color:#a7f3d0;margin:4px 0 8px;">${escapeHTML(p.location)}</div>
       <div style="display:flex;gap:8px;">
-        <button class="btn btn-glass" style="padding:8px;font-size:13px;" onclick="updateGoogleMap(decodeURIComponent('${encodeURIComponent(`${p.location}, ${p.state}, Nigeria`)}'))">Focus Map</button>
+        <button class="btn btn-glass focus-map" style="padding:8px;font-size:13px;">Focus Map</button>
         <a class="btn btn-primary" style="padding:8px;font-size:13px;text-decoration:none;" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&amp;destination=${encodeURIComponent(`${p.location}, ${p.state}, Nigeria`)}">Directions</a>
       </div>
     </div>
   `).join("");
+  document.querySelectorAll("#mapPinList .focus-map").forEach((button, index) => {
+    button.addEventListener("click", () => updateGoogleMap(`${filtered[index].location}, ${filtered[index].state}, Nigeria`));
+  });
 }
 
 function renderLeaderboard() {
-  const board = [...SAMPLE_LEADERBOARD];
-  if (currentUser && !board.some(b => b.name === currentUser.name)) {
-    board.push({ name: currentUser.name, state: currentUser.state, points: currentUser.points });
-  } else if (currentUser) {
-    board.forEach(b => { if (b.name === currentUser.name) b.points = currentUser.points; });
-  }
-  board.sort((a, b) => b.points - a.points);
-  document.getElementById("leaderboardList").innerHTML = board.map((u, idx) => `
-    <div class="glass-card" style="display:flex;justify-content:space-between;align-items:center;padding:14px;">
-      <div><strong>#${idx + 1} ${u.name}</strong><div style="font-size:12px;color:#a7f3d0;">${u.state}</div></div>
-      <span class="badge" style="font-size:13px;">${u.points} pts</span>
-    </div>
-  `).join("");
+  document.getElementById("leaderboardList").innerHTML = `<div class="glass-card">Leaderboards are unavailable. This app does not currently share or verify activity between users.</div>`;
 }
 
 function renderRewards() {
-  document.getElementById("rewardsList").innerHTML = REWARDS_CATALOG.map(r => `
-    <div class="glass-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong>${r.title}</strong>
-        <span class="badge">${r.cost} pts</span>
-      </div>
-      <p style="font-size:13px;color:#a7f3d0;margin:6px 0 10px;">${r.desc}</p>
-      <button class="btn btn-primary" style="padding:10px;" onclick="redeemReward('${r.id}')">Claim Reward</button>
-    </div>
-  `).join("");
-
-  document.getElementById("voucherList").innerHTML = (currentUser.vouchers || []).map(v => `
-    <div class="glass-card" style="padding:12px;">
-      <strong>${v.title}</strong><div class="badge" style="margin-top:6px;">Code: ${v.code}</div>
-    </div>
-  `).join("") || `<p style="font-size:13px;color:#a7f3d0;">No vouchers claimed yet.</p>`;
+  document.getElementById("rewardsList").innerHTML = `<div class="glass-card">No sponsored or verified rewards are available yet. Nothing here can be claimed.</div>`;
+  document.getElementById("voucherList").innerHTML = `<div class="glass-card">This app does not issue real voucher codes. Any codes made by an older demo version are not redeemable.</div>`;
 }
 
 function renderDeveloperInfo() {
@@ -208,10 +223,7 @@ function renderDeveloperInfo() {
 }
 
 function resetAppDemo() {
-  localStorage.removeItem("ecopulse_posts");
-  posts = [...SAMPLE_POSTS];
-  refreshDashboard();
-  alert("Sample nationwide data restored.");
+  alert("Reports are stored in your account. Deletion controls are not available yet.");
 }
 
 function refreshDashboard() {
@@ -224,4 +236,5 @@ function refreshDashboard() {
   renderLeaderboard();
   renderRewards();
   renderDeveloperInfo();
+  loadReports();
 }

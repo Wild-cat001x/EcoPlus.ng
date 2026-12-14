@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "EcoPulse Nigeria",
+  "short_name": "EcoPulse",
+  "description": "Record environmental actions and reports in Nigeria.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#071510",
+  "theme_color": "#071510",
+  "icons": [
+    { "src": "ecopulse-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
