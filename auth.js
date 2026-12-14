@@ -104,7 +104,7 @@ async function loadProfile(authUser) {
     .single();
 
   if (error) {
-    alert("Your account signed in, but its profile could not be loaded. Check that supabase-setup.sql has been run in your Supabase project.");
+    alert(`Your account signed in, but its profile could not be loaded: ${error.message}. Check the profiles table, its permissions, and the account's profile row.`);
     return null;
   }
 

@@ -5,6 +5,7 @@ function escapeHTML(value) {
 }
 
 let posts = [];
+let publicPosts = [];
 let selectedAction = { type: "Report Blocked Drain" };
 let uploadedMedia = { type: "", url: "" };
 
@@ -42,32 +43,28 @@ function detectGPS() {
 function handleMediaUpload(event) {
   const file = event.target.files[0];
   if (!file) return;
-  if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
-    alert("Choose an image or video file.");
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+    alert("Choose a JPG, PNG, or WebP photo.");
     event.target.value = "";
     return;
   }
-  if (file.size > 700 * 1024) {
-    alert("For now, choose a photo or video smaller than 700 KB. Media is stored only in this browser.");
+  if (file.size > 8 * 1024 * 1024) {
+    alert("Choose a photo smaller than 8 MB.");
     event.target.value = "";
     return;
   }
-  const reader = new FileReader();
-  reader.onload = e => {
-    uploadedMedia = {
-      type: file.type.startsWith("video") ? "video" : "image",
-      url: e.target.result
-    };
-    const preview = document.getElementById("mediaPreview");
-    preview.replaceChildren();
-    const media = document.createElement(uploadedMedia.type === "video" ? "video" : "img");
-    media.src = uploadedMedia.url;
-    media.className = "feed-media";
-    if (uploadedMedia.type === "video") media.controls = true;
-    else media.alt = "Selected action preview";
-    preview.appendChild(media);
-  };
-  reader.readAsDataURL(file);
+  createImageBitmap(file).then(bitmap => {
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
+    canvas.toBlob(blob => {
+      if (!blob) return alert("Could not prepare that photo. Try another image.");
+      uploadedMedia = { type: "image", blob, url: URL.createObjectURL(blob) };
+      const preview = document.getElementById("mediaPreview"); preview.replaceChildren();
+      const image = document.createElement("img"); image.src = uploadedMedia.url; image.alt = "Photo preview"; image.className = "feed-media"; preview.appendChild(image);
+    }, "image/jpeg", 0.82);
+  }).catch(() => alert("Could not open that photo. Try a JPG, PNG, or WebP image."));
 }
 
 async function submitEcoAction() {
@@ -76,19 +73,53 @@ async function submitEcoAction() {
   const notes = document.getElementById("actionNotes").value.trim() || `${selectedAction.type} logged in ${state}.`;
 
   if (!supabaseClient || !currentUser) return alert("Sign in is required to submit a report.");
-  if (uploadedMedia.url) return alert("Photo and video uploads are not available yet. Remove the attachment and submit the written report.");
+  const sharePublic = document.getElementById("sharePublic").checked;
+  const nickname = document.getElementById("publicNickname").value.trim() || "Eco member";
+  if (uploadedMedia.blob && !sharePublic) return alert("A photo can only be uploaded with a public post. Check Share this report publicly, or remove the photo.");
+  if (sharePublic && (nickname.length > 30 || notes.length > 1000)) return alert("Keep your public nickname under 30 characters and post text under 1,000 characters.");
   if (notes.length > 2000 || location.length > 200) return alert("Keep the location under 200 characters and the description under 2,000 characters.");
   const { error } = await supabaseClient.from("action_reports").insert({ owner_id: currentUser.id, state, action_type: selectedAction.type, location, notes });
   if (error) return alert(`Could not save your report: ${error.message}`);
 
+  if (sharePublic) {
+    let imagePath = null;
+    if (uploadedMedia.blob) {
+      imagePath = `${currentUser.id}/${crypto.randomUUID()}.jpg`;
+      const { error: uploadError } = await supabaseClient.storage.from("community-photos").upload(imagePath, uploadedMedia.blob, { contentType: "image/jpeg", upsert: false });
+      if (uploadError) return alert(`Your private report was saved, but its photo upload failed: ${uploadError.message}`);
+    }
+    const { error: postError } = await supabaseClient.from("community_posts").insert({ owner_id: currentUser.id, nickname, state, action_type: selectedAction.type, notes, image_path: imagePath });
+    if (postError) {
+      if (imagePath) await supabaseClient.storage.from("community-photos").remove([imagePath]);
+      return alert(`Your private report was saved, but public sharing failed: ${postError.message}`);
+    }
+  }
+
   document.getElementById("actionLocation").value = "";
   document.getElementById("actionNotes").value = "";
   document.getElementById("mediaPreview").innerHTML = "";
-  document.querySelector('input[type="file"][accept="image/*,video/*"]').value = "";
+  document.querySelector('input[type="file"][accept^="image/"]').value = "";
+  document.getElementById("sharePublic").checked = false;
+  if (uploadedMedia.url) URL.revokeObjectURL(uploadedMedia.url);
   uploadedMedia = { type: "", url: "" };
 
-  await loadReports();
-  alert("Your report was saved to your account.");
+  await Promise.all([loadReports(), loadPublicPosts()]);
+  alert(sharePublic ? "Your report was saved privately and shared with the community." : "Your report was saved privately to your account.");
+}
+
+async function loadPublicPosts() {
+  const { data, error } = await supabaseClient.from("community_posts").select("id,owner_id,nickname,state,action_type,notes,image_path,created_at").order("created_at", { ascending: false }).limit(100);
+  if (error) { document.getElementById("feedList").innerHTML = `<div class="glass-card">Community feed could not load: ${escapeHTML(error.message)}</div>`; return; }
+  publicPosts = data.map(p => ({ ...p, imageUrl: p.image_path ? supabaseClient.storage.from("community-photos").getPublicUrl(p.image_path).data.publicUrl : "" }));
+  renderFeed();
+}
+
+async function deleteCommunityPost(id, imagePath) {
+  if (!confirm("Delete this public post and its photo?")) return;
+  const { error } = await supabaseClient.from("community_posts").delete().eq("id", id);
+  if (error) return alert(`Could not delete post: ${error.message}`);
+  if (imagePath) await supabaseClient.storage.from("community-photos").remove([imagePath]);
+  await loadPublicPosts();
 }
 
 async function loadReports() {
@@ -96,7 +127,7 @@ async function loadReports() {
   const { data, error } = await supabaseClient.from("action_reports").select("id,state,action_type,location,notes,created_at").order("created_at", { ascending: false });
   if (error) return alert(`Could not load your reports: ${error.message}`);
   posts = data.map(p => ({ id:p.id, user:"My report", state:p.state, type:p.action_type, location:p.location, notes:p.notes, time:new Date(p.created_at).toLocaleString(), likes:0 }));
-  renderFeed(); renderMapPins();
+  renderMapPins();
 }
 
 async function syncCurrentUser() {
@@ -151,32 +182,26 @@ async function redeemReward(id) {
 
 function renderFeed() {
   const container = document.getElementById("feedList");
-  if (!posts.length) {
-    container.innerHTML = `<div class="glass-card">No reports in your account yet. Reports sync across your signed-in devices.</div>`;
+  if (!publicPosts.length) {
+    container.innerHTML = `<div class="glass-card">No public posts yet. Share a report publicly to start the community feed.</div>`;
     return;
   }
-  container.innerHTML = posts.map(p => `
+  container.innerHTML = publicPosts.map(p => `
     <div class="glass-card">
       <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong>${escapeHTML(p.user)} • ${escapeHTML(p.state)}</strong>
+        <strong>${escapeHTML(p.nickname)} • ${escapeHTML(p.state)}</strong>
       </div>
-      <div style="font-size:12px;color:#a7f3d0;margin-top:4px;">${escapeHTML(p.type)} • ${escapeHTML(p.location)} (${escapeHTML(p.time)})</div>
+      <div style="font-size:12px;color:#a7f3d0;margin-top:4px;">${escapeHTML(p.action_type)} • ${escapeHTML(new Date(p.created_at).toLocaleString())}</div>
       ${renderPostMedia(p)}
       <p style="font-size:14px;margin-bottom:10px;">${escapeHTML(p.notes)}</p>
-      <a class="btn btn-primary" style="padding:9px;text-decoration:none;" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(`${p.location}, ${p.state}, Nigeria`)}">Google Maps</a>
+      ${p.owner_id === currentUser?.id ? `<button class="btn btn-danger delete-community-post" data-post-id="${escapeHTML(p.id)}" data-image-path="${escapeHTML(p.image_path || "")}">Delete my post</button>` : ""}
     </div>
   `).join("");
+  container.querySelectorAll(".delete-community-post").forEach(button => button.addEventListener("click", () => deleteCommunityPost(button.dataset.postId, button.dataset.imagePath)));
 }
 
 function renderPostMedia(post) {
-  if (!post.mediaUrl) return "";
-  const isVideo = post.mediaType === "video";
-  const expectedDataType = isVideo ? "video" : "image";
-  if (!new RegExp(`^data:${expectedDataType}\\/`).test(post.mediaUrl)) return "";
-  const url = escapeHTML(post.mediaUrl);
-  return isVideo
-    ? `<video src="${url}" controls class="feed-media"></video>`
-    : `<img src="${url}" class="feed-media" alt="Eco action">`;
+  return post.imageUrl ? `<img src="${escapeHTML(post.imageUrl)}" class="feed-media" alt="Community environmental action photo" loading="lazy">` : "";
 }
 
 function renderMapPins() {
@@ -237,4 +262,5 @@ function refreshDashboard() {
   renderRewards();
   renderDeveloperInfo();
   loadReports();
+  loadPublicPosts();
 }

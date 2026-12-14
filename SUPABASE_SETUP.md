@@ -12,7 +12,7 @@ Open `supabase-config.js` and replace the two placeholder values with your Proje
 
 ## 3. Create the profile and private reports tables
 
-In Supabase, open **SQL Editor → New query**. Paste all of `supabase-setup.sql` and run it. It creates account profiles and a private reports table. Row-level security allows a signed-in member to read and manage only reports where their account ID is the owner. Run this before testing report submission.
+In Supabase, open **SQL Editor → New query**. Paste all of `supabase-setup.sql` and run it. It creates account profiles, private reports, an opt-in public posts table, and the public photo bucket. Row-level security keeps private reports account-only, makes public posts/photos visible to anyone, and lets signed-in members upload and delete only their own photos/posts. Re-running the setup refreshes the app policies.
 
 ## 4. Allow the deployed website in Auth
 
@@ -26,4 +26,4 @@ After deployment, create an account from the site, confirm the email, and sign i
 
 ## Current limits
 
-Reports are private to each account and sync across its devices; they are not a public community feed. Photo and video uploads, reactions, leaderboards, and sponsored rewards are not connected. Do not promise rewards until sponsors and server-side verification are in place.
+Reports are private to each account and sync across its devices. Members can separately opt in to publish a post; public posts and photos are visible to anyone on the internet. Photos are resized and re-encoded in the browser before upload to remove embedded image metadata. Video uploads, reactions, post review tools, leaderboards, and sponsored rewards are not connected. Do not post identifying details or photos of people without their permission. Rewards require sponsors and server-side verification.

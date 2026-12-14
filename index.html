@@ -125,11 +125,14 @@
               <button class="btn btn-glass" style="width:auto;padding:13px;" onclick="detectGPS()">GPS</button>
             </div>
 
-            <label style="display:block;font-size:13px;color:#a7f3d0;margin-top:12px;">Snap Live Photo or Upload Video</label>
-            <input type="file" accept="image/*,video/*" capture="environment" onchange="handleMediaUpload(event)" />
+            <label style="display:block;font-size:13px;color:#a7f3d0;margin-top:12px;">Optional photo for a public post</label>
+            <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onchange="handleMediaUpload(event)" />
             <div id="mediaPreview"></div>
 
             <textarea id="actionNotes" rows="2" placeholder="Describe the waste hotspot, plastic batch, or tree status..."></textarea>
+            <label style="display:block;font-size:13px;margin:10px 0;"><input id="sharePublic" type="checkbox" style="width:auto;margin:0 6px 0 0;" />Share this report publicly using the nickname below. Your email and exact location stay private.</label>
+            <input id="publicNickname" maxlength="30" placeholder="Public nickname (not your full name)" value="Eco member" />
+            <p style="font-size:12px;color:#a7f3d0;">Public photos are visible to anyone. Do not include faces, school uniforms, addresses, phone numbers, or other identifying details.</p>
             <button id="submitActionBtn" class="btn btn-primary" onclick="submitEcoAction()">Submit Report</button>
           </div>
         </div>
@@ -150,7 +153,7 @@
         <!-- TAB 3: COMMUNITY FEED -->
         <div id="tabFeed" class="screen">
           <h3 style="margin-bottom:6px;">My Saved Actions</h3>
-          <p style="font-size:13px;color:#a7f3d0;margin:0 0 10px;">Your reports are stored in your account and visible only to you. They sync when you sign in on another device.</p>
+          <p style="font-size:13px;color:#a7f3d0;margin:0 0 10px;">Public posts can be seen by anyone. Private reports stay in your account. Do not share identifying details or photos of other people without permission.</p>
           <div id="feedList"></div>
         </div>
 
