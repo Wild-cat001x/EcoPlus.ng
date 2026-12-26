@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "EcoPulse Nigeria",
-  "short_name": "EcoPulse",
+  "name": "Eco Plus",
+  "short_name": "Eco Plus",
   "description": "Record environmental actions and reports in Nigeria.",
   "start_url": "/",
   "scope": "/",
@@ -9,6 +9,7 @@
   "background_color": "#071510",
   "theme_color": "#071510",
   "icons": [
-    { "src": "ecopulse-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    { "src": "ecopulse-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "ecopulse-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
   ]
 }

@@ -8,6 +8,9 @@ let posts = [];
 let publicPosts = [];
 let selectedAction = { type: "Report Blocked Drain" };
 let uploadedMedia = { type: "", url: "" };
+let photoSelection = 0;
+let preparingPhoto = false;
+let submittingReport = false;
 
 function switchTab(tabId, btnEl) {
   document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
@@ -41,6 +44,11 @@ function detectGPS() {
 }
 
 function handleMediaUpload(event) {
+  const selection = ++photoSelection;
+  if (uploadedMedia.url) URL.revokeObjectURL(uploadedMedia.url);
+  uploadedMedia = { type: "", url: "" };
+  document.getElementById("mediaPreview").replaceChildren();
+  preparingPhoto = false;
   const file = event.target.files[0];
   if (!file) return;
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
@@ -53,21 +61,44 @@ function handleMediaUpload(event) {
     event.target.value = "";
     return;
   }
+  preparingPhoto = true;
   createImageBitmap(file).then(bitmap => {
+    if (selection !== photoSelection) { bitmap.close(); return; }
     const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
     canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
     canvas.toBlob(blob => {
+      if (selection !== photoSelection) return;
+      preparingPhoto = false;
       if (!blob) return alert("Could not prepare that photo. Try another image.");
       uploadedMedia = { type: "image", blob, url: URL.createObjectURL(blob) };
       const preview = document.getElementById("mediaPreview"); preview.replaceChildren();
       const image = document.createElement("img"); image.src = uploadedMedia.url; image.alt = "Photo preview"; image.className = "feed-media"; preview.appendChild(image);
     }, "image/jpeg", 0.82);
-  }).catch(() => alert("Could not open that photo. Try a JPG, PNG, or WebP image."));
+  }).catch(() => {
+    if (selection !== photoSelection) return;
+    preparingPhoto = false;
+    event.target.value = "";
+    alert("Could not open that photo. Try a JPG, PNG, or WebP image.");
+  });
 }
 
 async function submitEcoAction() {
+  if (submittingReport) return;
+  if (preparingPhoto) return alert("Please wait for the photo preview to appear.");
+  submittingReport = true;
+  const submitButton = document.getElementById("submitActionBtn");
+  submitButton.disabled = true;
+  try {
+    await saveEcoReport();
+  } finally {
+    submittingReport = false;
+    submitButton.disabled = false;
+  }
+}
+
+async function saveEcoReport() {
   const state = document.getElementById("actionState").value;
   const location = document.getElementById("actionLocation").value.trim() || `${state}, Nigeria`;
   const notes = document.getElementById("actionNotes").value.trim() || `${selectedAction.type} logged in ${state}.`;
@@ -128,6 +159,15 @@ async function loadReports() {
   if (error) return alert(`Could not load your reports: ${error.message}`);
   posts = data.map(p => ({ id:p.id, user:"My report", state:p.state, type:p.action_type, location:p.location, notes:p.notes, time:new Date(p.created_at).toLocaleString(), likes:0 }));
   renderMapPins();
+  renderPrivateReports();
+}
+
+function renderPrivateReports() {
+  const list = document.getElementById("privateReportList");
+  list.innerHTML = posts.length ? posts.map(p => `
+    <div class="glass-card"><strong>${escapeHTML(p.type)} • ${escapeHTML(p.state)}</strong>
+    <p>${escapeHTML(p.notes)}</p><small>${escapeHTML(p.time)}</small></div>
+  `).join("") : `<div class="glass-card">You have no saved reports yet.</div>`;
 }
 
 async function syncCurrentUser() {
@@ -150,7 +190,7 @@ function updateGoogleMap(queryText) {
 
 function filterMapByState() {
   const st = document.getElementById("mapStateFilter").value;
-  updateGoogleMap(st === "Nigeria" ? "Nigeria" : `${st} State, Nigeria`);
+  updateGoogleMap(st === "Nigeria" ? "Nigeria" : st === "FCT Abuja" ? "Abuja, Nigeria" : `${st} State, Nigeria`);
   renderMapPins();
 }
 

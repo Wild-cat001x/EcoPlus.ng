@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#071510" />
-  <meta name="description" content="EcoPulse Nigeria helps people record local environmental actions and reports." />
+  <meta name="description" content="Eco Plus helps people record local environmental actions and reports." />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" href="ecopulse-icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="ecopulse-icon.svg" />
-  <title>EcoPulse Nigeria | 2027 Slingshot Challenge</title>
+  <link rel="icon" href="ecopulse-icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="ecopulse-icon-180.png" />
+  <title>Eco Plus | 2027 Slingshot Challenge</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -20,7 +20,7 @@
         <path d="M12 2L4 7v6c0 5.5 3.8 10.7 8 12 4.2-1.3 8-6.5 8-12V7l-8-5z"/>
         <path d="M9 12l2 2 4-4"/>
       </svg>
-      <h2 style="margin-top:12px;">EcoPulse Nigeria</h2>
+      <h2 style="margin-top:12px;">Eco Plus</h2>
       <p id="splashGreeting" style="color:#a7f3d0;font-size:14px;margin-top:6px;">Loading your dashboard...</p>
       <div class="loader-track"><div class="loader-bar"></div></div>
     </div>
@@ -36,7 +36,7 @@
           <path d="M8 14s1.5 2 4 2 4-2 4-2"/>
           <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10"/>
         </svg>
-        <h1 style="margin-top:8px;">EcoPulse Nigeria</h1>
+        <h1 style="margin-top:8px;">Eco Plus</h1>
         <p style="color:#a7f3d0;font-size:14px;">Report • Recycle • Restore Across All 36 States & FCT</p>
       </div>
 
@@ -152,9 +152,11 @@
 
         <!-- TAB 3: COMMUNITY FEED -->
         <div id="tabFeed" class="screen">
-          <h3 style="margin-bottom:6px;">My Saved Actions</h3>
+          <h3 style="margin-bottom:6px;">Community Feed</h3>
           <p style="font-size:13px;color:#a7f3d0;margin:0 0 10px;">Public posts can be seen by anyone. Private reports stay in your account. Do not share identifying details or photos of other people without permission.</p>
           <div id="feedList"></div>
+          <h3 style="margin:18px 0 6px;">My Saved Reports</h3>
+          <div id="privateReportList"></div>
         </div>
 
         <!-- TAB 4: REWARDS & RANKINGS -->
@@ -175,7 +177,6 @@
           </div>
           <div class="glass-card">
             <h3 style="margin-bottom:10px;">Account Controls</h3>
-            <button class="btn btn-glass" style="margin-bottom:10px;" onclick="resetAppDemo()">Clear Posts Saved on This Device</button>
             <button class="btn btn-danger" onclick="handleLogout()">Log Out</button>
           </div>
         </div>
